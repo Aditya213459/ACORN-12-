@@ -1,4 +1,4 @@
-const V='acorn-v4';
+const V='acorn-v5';
 const PRE=['./','index.html','config.js','cloud.js','extras.js','manifest.webmanifest','icon-192.svg','icon-512.svg','_headers'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>c.addAll(PRE)).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==V).map(x=>caches.delete(x)))).then(()=>clients.claim()))});
