@@ -1,0 +1,16 @@
+-- Acorn school / teacher analytics. Run after schema.sql and schema_phase3.sql.
+create extension if not exists pgcrypto;
+create table if not exists public.classes (id uuid primary key default gen_random_uuid(),owner_id uuid not null references auth.users(id) on delete cascade,name text not null,code text not null unique,created_at timestamptz not null default now());
+create table if not exists public.class_members (class_id uuid not null references public.classes(id) on delete cascade,user_id uuid not null references auth.users(id) on delete cascade,role text not null default 'student' check (role in ('teacher','student')),joined_at timestamptz not null default now(),primary key(class_id,user_id));
+create table if not exists public.class_progress (class_id uuid not null references public.classes(id) on delete cascade,user_id uuid not null references auth.users(id) on delete cascade,minutes_7d integer not null default 0,questions_7d integer not null default 0,accuracy_7d integer not null default 0,streak integer not null default 0,weak_chapters jsonb not null default '[]'::jsonb,updated_at timestamptz not null default now(),primary key(class_id,user_id));
+alter table public.classes enable row level security; alter table public.class_members enable row level security; alter table public.class_progress enable row level security;
+create policy "teachers manage own classes" on public.classes for all using (owner_id=auth.uid()) with check (owner_id=auth.uid());
+create policy "members read classes" on public.classes for select using (exists(select 1 from public.class_members m where m.class_id=id and m.user_id=auth.uid()));
+create policy "members read membership" on public.class_members for select using (user_id=auth.uid() or exists(select 1 from public.classes c where c.id=class_id and c.owner_id=auth.uid()));
+create policy "students insert own membership" on public.class_members for insert with check (user_id=auth.uid());
+create policy "teachers manage membership" on public.class_members for all using (exists(select 1 from public.classes c where c.id=class_id and c.owner_id=auth.uid())) with check (exists(select 1 from public.classes c where c.id=class_id and c.owner_id=auth.uid()));
+create policy "members read progress" on public.class_progress for select using (user_id=auth.uid() or exists(select 1 from public.classes c where c.id=class_id and c.owner_id=auth.uid()));
+create policy "students insert own progress" on public.class_progress for insert with check (user_id=auth.uid() and exists(select 1 from public.class_members m where m.class_id=class_progress.class_id and m.user_id=auth.uid()));
+create policy "students update own progress" on public.class_progress for update using (user_id=auth.uid()) with check (user_id=auth.uid());
+create or replace function public.join_acorn_class(p_code text) returns uuid language plpgsql security definer set search_path=public as $$ declare cid uuid; begin select id into cid from classes where upper(code)=upper(trim(p_code)) limit 1; if cid is null then raise exception 'Class code not found'; end if; insert into class_members(class_id,user_id,role) values(cid,auth.uid(),'student') on conflict do nothing; return cid; end; $$;
+grant execute on function public.join_acorn_class(text) to authenticated;
